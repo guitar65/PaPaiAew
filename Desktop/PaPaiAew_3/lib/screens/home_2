@@ -1,0 +1,285 @@
+import 'package:flutter/material.dart';
+import 'package:myapp/screens/category_search.dart';
+import 'package:myapp/screens/detail_screen.dart';
+import 'package:myapp/service/database.dart';
+
+const kHomeTopic = TextStyle(fontSize: 20, fontWeight: FontWeight.normal);
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => HomePageState();
+}
+
+class HomePageState extends State<HomePage> {
+  TextEditingController searchController = TextEditingController();
+
+  List<String> listCategory = [
+    "ที่พัก",
+    "ร้านอาหาร",
+    "ร้านกาแฟ",
+    "ประวัติศาสตร์",
+    "ธรรมชาติ",
+    "แหล่งช้อปปิ้ง",
+  ];
+
+  List<IconData> listCatIcon = [
+    Icons.hotel,
+    Icons.fastfood_sharp,
+    Icons.coffee,
+    Icons.temple_buddhist,
+    Icons.nature,
+    Icons.shopping_bag,
+  ];
+
+  void _searchPlace(String keyword) {
+    if (keyword.trim().isEmpty) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => CategorySearchPage(selectedCategory: keyword),
+      ),
+    );
+  }
+
+  Widget sectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10.0, horizontal: 16),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          title,
+          style: kHomeTopic,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPopularList(String type) {
+    return SizedBox(
+      height: 250,
+      child: StreamBuilder(
+        stream: DatabaseMethod().getMostPopular(type),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final places = snapshot.data!.docs;
+
+          return ListView.builder(
+            scrollDirection: Axis.horizontal,
+            itemCount: places.length,
+            itemBuilder: (context, index) {
+              final place = places[index].data() as Map<String, dynamic>;
+              return InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          DetailPage(selectedItem: places[index]),
+                    ),
+                  );
+                },
+                child: Container(
+                  width: 160,
+                  margin: const EdgeInsets.only(left: 16, bottom: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    color: Colors.white,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.1),
+                        blurRadius: 6,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius:
+                            const BorderRadius.vertical(top: Radius.circular(16)),
+                        child: Image.network(
+                          place['images'][0],
+                          height: 120,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.all(8.0),
+                        child: Text(
+                          place['name'] ?? "",
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                        child: Text(
+                          "${place['province']}",
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 8.0, vertical: 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              type == "rating" ? Icons.star : Icons.favorite,
+                              size: 16,
+                              color: type == "rating" ? Colors.orange : Colors.red,
+                            ),
+                            const SizedBox(width: 4),
+                            Text("${place[type]}"),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              // Header with Background Image + Search
+              Stack(
+                children: [
+                  Container(
+                    height: 200,
+                    width: double.infinity,
+                    decoration: const BoxDecoration(
+                      image: DecorationImage(
+                        image: NetworkImage(
+                            "https://picsum.photos/id/1003/800/400"),
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 20,
+                    left: 16,
+                    right: 16,
+                    child: Column(
+                      children: [
+                        const Text(
+                          'Where do you want to go?',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            shadows: [
+                              Shadow(
+                                blurRadius: 10.0,
+                                color: Colors.black,
+                                offset: Offset(3, 3),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: searchController,
+                                  decoration: const InputDecoration(
+                                    hintText: 'Explore now',
+                                    border: InputBorder.none,
+                                  ),
+                                  onSubmitted: (value) => _searchPlace(value),
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: () => _searchPlace(searchController.text),
+                                child:
+                                    const Icon(Icons.search, color: Colors.deepPurple),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 20),
+
+              // Categories
+              SizedBox(
+                height: 100,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: listCategory.length,
+                  itemBuilder: (context, index) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Column(
+                        children: [
+                          InkWell(
+                            onTap: () => _searchPlace(listCategory[index]),
+                            child: CircleAvatar(
+                              backgroundColor: const Color(0xff49326b),
+                              radius: 28,
+                              child: Icon(
+                                listCatIcon[index],
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            listCategory[index],
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              // Review Sections
+              sectionTitle("ได้รับคะแนนรีวิวสูงบน Google Maps"),
+              _buildPopularList("rating"),
+
+              sectionTitle("ถูกเพิ่มเป็นรายการโปรดมากที่สุด"),
+              _buildPopularList("likes"),
+
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

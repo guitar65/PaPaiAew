@@ -1,0 +1,296 @@
+// ignore_for_file: non_constant_identifier_names
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+class Database {
+  Future<String> getData({required String path}) async {
+    final reference = FirebaseFirestore.instance.doc(path);
+    try {
+      final docSnapshot = await reference.get();
+      if (docSnapshot.exists) {
+        return docSnapshot.data.toString();
+      } else {
+        return "Document does not exist";
+      }
+    } catch (e) {
+      return "Error: $e";
+    }
+  }
+}
+
+class DatabaseMethod {
+  String? userId = FirebaseAuth.instance.currentUser?.uid;
+
+  // * Popularity *
+  Stream<QuerySnapshot> getMostPopular(String mostOf) {
+    return FirebaseFirestore.instance
+        .collection("tourist_attractions")
+        .orderBy(mostOf, descending: true)
+        .limit(6)
+        .snapshots();
+  }
+
+  //* Catagory Search *
+  Stream<QuerySnapshot> getAttractionsByType(String category) {
+    return FirebaseFirestore.instance
+        .collection('tourist_attractions')
+        .where('type', arrayContains: category)
+        .snapshots();
+  }
+
+  //** CRUD Trips */
+  Future<void> createNewTrip(Map<String, dynamic> basicTripInfo) async {
+    int daysCount =
+        basicTripInfo["end_date"]
+            .difference(basicTripInfo["start_date"])
+            .inDays +
+        1;
+
+    DocumentReference tripRef = await FirebaseFirestore.instance
+        .collection("trips")
+        .add({
+          ...basicTripInfo,
+          "daysCount": daysCount,
+          "createdAt": FieldValue.serverTimestamp(),
+        });
+
+    for (int i = 0; i < daysCount; i++) {
+      DateTime dayDate = basicTripInfo["start_date"].add(Duration(days: i));
+      String dayId =
+          "${dayDate.day}-${dayDate.month}-${dayDate.year}"; // ใช้ YYYY-MM-DD เป็น id
+
+      await tripRef.collection("trip_activities").doc(dayId).set({
+        "date": dayDate,
+      });
+    }
+  }
+
+  Future<Stream<QuerySnapshot>> getAllTrip() async {
+    return FirebaseFirestore.instance
+        .collection("trips")
+        .where('userId', isEqualTo: userId)
+        .snapshots();
+  }
+
+  Stream<DocumentSnapshot> getTripDetails(String? trip_id) {
+    return FirebaseFirestore.instance
+        .collection("trips")
+        .doc(trip_id)
+        .snapshots();
+  }
+
+  Future updateTripName(Map<String, dynamic> newName, String documentId) async {
+    return await FirebaseFirestore.instance
+        .collection("trips")
+        .doc(documentId)
+        .update(newName);
+  }
+
+  Future deleteTrip(String documentId) async {
+    return await FirebaseFirestore.instance
+        .collection("trips")
+        .doc(documentId)
+        .delete();
+  }
+
+  Stream<QuerySnapshot> getPlacesInTrip(String? trip_documentId) {
+    return FirebaseFirestore.instance
+        .collection("trips")
+        .doc(trip_documentId)
+        .collection("trips_activities")
+        .snapshots();
+  }
+
+  Stream<DocumentSnapshot> getPlaceDetails(String place_id) {
+    return FirebaseFirestore.instance
+        .collection("tourist_attractions")
+        .doc(place_id)
+        .snapshots();
+  }
+
+  //?? เพิ่มจังหวัดใน trips
+  Future updateProvinceInDay(
+    String? trip_id,
+    String day_id,
+    List<String> provinces,
+  ) async {
+    await FirebaseFirestore.instance
+        .collection("trips")
+        .doc(trip_id)
+        .collection("trip_activities")
+        .doc(day_id) // yyyy-MM-dd
+        .set({"provinces": provinces}, SetOptions(merge: true));
+  }
+
+  //เช็คว่ามีจังหวัดหรือยัง
+  Stream<List<String>> hasProvince(String? trip_id, String day_id) {
+    return FirebaseFirestore.instance
+        .collection("trips")
+        .doc(trip_id)
+        .collection("trip_activities")
+        .doc(day_id)
+        .snapshots()
+        .map((doc) {
+          if (!doc.exists) return [];
+          return List<String>.from(doc.data()?['provinces'] ?? []);
+        });
+  }
+
+  //?? สถานที่ในแต่ละวัน
+  Stream<QuerySnapshot> getPlacesinDay(String? trip_documentId, String day_id) {
+    return FirebaseFirestore.instance
+        .collection("trips")
+        .doc(trip_documentId)
+        .collection("trip_activities")
+        .doc(day_id)
+        .collection("places")
+        .orderBy("time", descending: false)
+        .snapshots();
+  }
+
+  // * ดึงข้อมูลสถานที่ทั้งหมดใน tourist attraction */
+  Stream<QuerySnapshot> getAllTouristAttraction({String? orderByField}) {
+    var collection = FirebaseFirestore.instance.collection(
+      "tourist_attractions",
+    );
+
+    if (orderByField != null && orderByField.isNotEmpty) {
+      return collection.orderBy(orderByField).snapshots();
+    } else {
+      return collection.orderBy("name").snapshots();
+    }
+  }
+
+  //*เพิ่มสถานที่ลงในทริป*
+  Future addPlace(
+    String? trip_id,
+    String day_id,
+    String place_id,
+    String place_name,
+    GeoPoint location
+  ) async {
+    await FirebaseFirestore.instance
+        .collection("trips")
+        .doc(trip_id)
+        .collection("trip_activities")
+        .doc(day_id) // yyyy-MM-dd
+        .collection("places")
+        .add({
+          "tourist_attractions_id": place_id,
+          "name": place_name,
+          "time": null, // ตั้งทีหลัง
+          "note": "",
+          "addedAt": FieldValue.serverTimestamp(),
+          "location": location
+        });
+  }
+
+  //* อัปเดตเวลาให้สถานที่ */
+  Future updateTimeActivities(
+    String? trip_id,
+    String day_id,
+    String activities_id,
+    TimeOfDay? newTime,
+  ) async {
+    if (newTime == null) return; // กัน null
+
+    final dayDate = DateFormat("yyyy-MM-dd").parse(day_id);
+
+    final newDateTime = DateTime(
+      dayDate.year,
+      dayDate.month,
+      dayDate.day,
+      newTime.hour,
+      newTime.minute,
+    );
+
+    await FirebaseFirestore.instance
+        .collection("trips")
+        .doc(trip_id)
+        .collection("trip_activities")
+        .doc(day_id) // yyyy-MM-dd
+        .collection("places")
+        .doc(activities_id)
+        .update({
+          "time": newDateTime, // Firestore จะเก็บเป็น Timestamp
+        });
+  }
+
+  //-----------------------------------------------------------------------------------------
+  // Favorite System
+
+  // ? เพิ่มสถานที่ลงใน favorite
+  Future addFavorite(
+    String place_id,
+    String place_name,
+    List<dynamic> place_types,
+    String place_province,
+    GeoPoint place_location,
+  ) async {
+    await FirebaseFirestore.instance
+        .collection("users")
+        .doc(userId)
+        .collection("favorites")
+        .doc(place_id)
+        .set({
+          "tourist_attractions_id": place_id,
+          "name": place_name,
+          "type": place_types,
+          "province": place_province,
+          "location": place_location,
+          "addedAt": FieldValue.serverTimestamp(),
+        });
+    FirebaseFirestore.instance
+        .collection("tourist_attractions")
+        .doc(place_id)
+        .update({"likes": FieldValue.increment(1)});
+  }
+
+  Future deleteFavorite(String place_id) async {
+    WriteBatch batch = FirebaseFirestore.instance.batch();
+
+    final favRef = FirebaseFirestore.instance
+        .collection("users")
+        .doc(userId)
+        .collection("favorites")
+        .doc(place_id);
+    batch.delete(favRef);
+
+    final placeRef = FirebaseFirestore.instance
+        .collection("tourist_attractions")
+        .doc(place_id);
+    batch.update(placeRef, {"likes": FieldValue.increment(-1)});
+
+    await batch.commit();
+  }
+
+  Stream<bool> isFavorite(String place_id) {
+    return FirebaseFirestore.instance
+        .collection("users")
+        .doc(userId)
+        .collection("favorites")
+        .doc(place_id)
+        .snapshots()
+        .map((snapshot) => snapshot.exists);
+  }
+
+  Stream<QuerySnapshot> getFavorite() {
+    return FirebaseFirestore.instance
+        .collection("users")
+        .doc(userId)
+        .collection("favorites")
+        .orderBy('name')
+        .snapshots();
+  }
+
+  Future updateInterest(List<String> selectedInterests) async {
+    return await FirebaseFirestore.instance
+        .collection("users")
+        .doc(userId)
+        .update({"interests": selectedInterests});
+  }
+}

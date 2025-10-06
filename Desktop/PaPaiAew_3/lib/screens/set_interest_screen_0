@@ -1,0 +1,137 @@
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fluttertoast/fluttertoast.dart';
+import 'package:http/http.dart' as http;
+import 'dart:convert';
+import '../service/database.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+
+class SetInterestPage extends StatefulWidget {
+
+  const SetInterestPage({super.key});
+
+  @override
+  State<SetInterestPage> createState() => SetInterestPageState();
+}
+
+class SetInterestPageState extends State<SetInterestPage> {
+   // รายการความสนใจที่มีให้เลือก
+  final List<String> allInterests = [
+    "ที่พัก",
+    "ร้านอาหาร",
+    "ร้านกาแฟ",
+    "ประวัติศาสตร์",
+    "วัฒนธรรม",
+    "ธรรมชาติ",
+    "แหล่งช้อปปิ้ง",
+    "โรงแรม 3 ดาว",
+    "ห้างสรรพสินค้า",
+    "เบเกอรี่",
+    "ตลาดกลางคืน",
+    "โรงแรม 4 ดาว",
+    "ตลาด",
+    "อุทยานแห่งชาติ",
+    "พิพิธภัณฑ์"
+  ];
+
+  // เก็บค่าที่เลือก
+  List<String> selectedInterests = [];
+  bool isLoading = true;
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUserInterests();
+  }
+
+  Future<void> _loadUserInterests() async {
+    if (uid == null) return;
+
+    final doc = await FirebaseFirestore.instance
+        .collection("users")
+        .doc(uid)
+        .get();
+
+    if (doc.exists) {
+      final data = doc.data();
+      if (data != null && data.containsKey("interests")) {
+        setState(() {
+          selectedInterests = List<String>.from(data["interests"]);
+        });
+      }
+    }
+
+    setState(() {
+      isLoading = false;
+    });
+  }
+
+  void toggleInterest(String interest) {
+    setState(() {
+      if (selectedInterests.contains(interest)) {
+        selectedInterests.remove(interest);
+      } else {
+        selectedInterests.add(interest);
+      }
+    });
+  }
+
+  void saveInterests() {
+    // TODO: บันทึกลง Firebase หรือ Local Storage
+    DatabaseMethod().updateInterest(selectedInterests);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("บันทึกความสนใจเรียบร้อย")),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text("ตั้งค่าความสนใจ"),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "เลือกความสนใจของคุณ",
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+
+            // แสดงเป็น Chip แบบเลือกได้
+            Wrap(
+              spacing: 8.0,
+              runSpacing: 8.0,
+              children: allInterests.map((interest) {
+                final isSelected = selectedInterests.contains(interest);
+                return ChoiceChip(
+                  label: Text(interest),
+                  selected: isSelected,
+                  selectedColor: Colors.blue.shade200,
+                  onSelected: (_) => toggleInterest(interest),
+                );
+              }).toList(),
+            ),
+
+            const Spacer(),
+
+            // ปุ่มบันทึก
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: saveInterests,
+                icon: const Icon(Icons.save),
+                label: const Text("บันทึก"),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

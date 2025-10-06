@@ -1,0 +1,53 @@
+// scoring_service.dart
+
+class ScoringService {
+  /// คำนวณคะแนนของสถานที่
+  /// [rating] = คะแนนรีวิว (0-5)
+  /// [likes] = จำนวนกดถูกใจ
+  /// [distance] = ระยะทางจากที่พัก (กม.)
+  /// [userInterests] = ความสนใจของผู้ใช้ (list เช่น ["ธรรมชาติ", "วัด"])
+  /// [placeTypes] = ประเภทของสถานที่ (list เช่น ["วัด", "ประวัติศาสตร์"])
+  /// [weights] = น้ำหนักที่สามารถปรับในอนาคต เช่น {
+  ///   "rating": 0.3,
+  ///   "likes": 0.2,
+  ///   "distance": 0.3,
+  ///   "interest": 0.2
+  /// }
+  double calculateScore({
+    required double rating,
+    required int likes,
+    required double distance,
+    required List<String> userInterests,
+    required List<String> placeTypes,
+    Map<String, double>? weights, // รองรับการส่งมาในอนาคต
+  }) {
+    // ค่า default weights ถ้าไม่ได้ส่งมา
+    final defaultWeights = {
+      "rating": 0.3,
+      "likes": 0.2,
+      "distance": 0.3,
+      "interest": 0.2,
+    };
+
+    final w = {...defaultWeights, ...?weights}; // merge ถ้ามีการส่งมาใหม่
+
+    // Normalize ค่า (ทำให้เป็น 0-1)
+    final normalizedRating = rating / 5.0;
+    final normalizedLikes = likes / 100.0; // สมมุติ max 100 ไลก์
+    final normalizedDistance = distance <= 50
+        ? 1 - (distance / 50) // ใกล้ = คะแนนสูง
+        : 0; // ถ้าไกลเกิน 50 กม. = 0
+
+    // Matching ความสนใจ
+    final interestMatch = placeTypes.any((type) => userInterests.contains(type)) ? 1.0 : 0.0;
+
+    // รวมคะแนน
+    final score =
+        (normalizedRating * w["rating"]!) +
+        (normalizedLikes * w["likes"]!) +
+        (normalizedDistance * w["distance"]!) +
+        (interestMatch * w["interest"]!);
+
+    return score;
+  }
+}

@@ -1,0 +1,412 @@
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fluttertoast/fluttertoast.dart';
+import '../service/database.dart';
+import 'planning_trip_screen.dart';
+import 'main_screen.dart';
+
+class TripPage extends StatefulWidget {
+  const TripPage({super.key});
+
+  @override
+  State<TripPage> createState() => _TripPageState();
+}
+
+class _TripPageState extends State<TripPage> {
+  String? userId = FirebaseAuth.instance.currentUser?.uid;
+
+  late TextEditingController createController;
+  late TextEditingController renameController;
+
+  DateTimeRange dateRange = DateTimeRange(
+    start: DateTime.now(),
+    end: DateTime.now().add(const Duration(days: 3)),
+  );
+
+  Stream? tripStream;
+
+  @override
+  void initState() {
+    super.initState();
+    createController = TextEditingController();
+    renameController = TextEditingController();
+    loadTrips();
+  }
+
+  @override
+  void dispose() {
+    createController.dispose();
+    renameController.dispose();
+    super.dispose();
+  }
+
+  void loadTrips() async {
+    tripStream = await DatabaseMethod().getAllTrip();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.grey[100],
+      appBar: AppBar(
+        title: const Text("แผนการเดินทาง"),
+        centerTitle: true,
+        backgroundColor: Colors.deepPurple,
+        foregroundColor: Colors.white,
+      ),
+      body: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 80),
+          child: Column(
+            children: [
+              const SizedBox(height: 16),
+              tripList(),
+            ],
+          ),
+        ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: Colors.deepPurple,
+        foregroundColor: Colors.white,
+        onPressed: createTrip,
+        child: const Icon(Icons.add),
+      ),
+    );
+  }
+
+  Widget tripList() {
+    return StreamBuilder(
+      stream: tripStream,
+      builder: (context, AsyncSnapshot snapshot) {
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        return ListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: snapshot.data.docs.length,
+          itemBuilder: (context, index) {
+            DocumentSnapshot ds = snapshot.data.docs[index];
+            String documentId = ds.id;
+            String tripName = ds["name"];
+
+            return GestureDetector(
+              onTap: () async {
+                final result = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) =>
+                        PlanningTripScreen(trip_id: documentId),
+                  ),
+                );
+                if (result != null && result is int) {
+                  final mainState =
+                      context.findAncestorStateOfType<MainScreenState>();
+                  mainState?.changeTab(result);
+                }
+              },
+              child: Container(
+                margin:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.grey.withOpacity(0.2),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    ClipRRect(
+                      borderRadius:
+                          const BorderRadius.vertical(top: Radius.circular(16)),
+                      child: Image.network(
+                        "https://picsum.photos/seed/${ds.id}/600/300",
+                        width: double.infinity,
+                        height: 180,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(16.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // 🔹 ชื่อทริป
+                          Text(
+                            tripName,
+                            style: const TextStyle(
+                                fontSize: 20, fontWeight: FontWeight.bold),
+                          ),
+                          const SizedBox(height: 8),
+
+                          // 🔹 ดึงข้อมูลสถานที่จริงจาก Firestore
+                          StreamBuilder<QuerySnapshot>(
+                            stream: FirebaseFirestore.instance
+                                .collection("trips")
+                                .doc(documentId)
+                                .collection("places")
+                                .snapshots(),
+                            builder: (context, placeSnap) {
+                              if (!placeSnap.hasData) {
+                                return const Center(
+                                    child: CircularProgressIndicator());
+                              }
+
+                              if (placeSnap.data!.docs.isEmpty) {
+                                return const Text(
+                                  "ยังไม่มีสถานที่ในทริปนี้",
+                                  style: TextStyle(color: Colors.grey),
+                                );
+                              }
+
+                              return Column(
+                                children: placeSnap.data!.docs.map((doc) {
+                                  var place = doc.data() as Map<String, dynamic>;
+                                  return placeDetailCard(
+                                    name: place["name"] ?? "ไม่ระบุชื่อ",
+                                    type: place["type"] ?? "ไม่ระบุประเภท",
+                                    highlight:
+                                        place["highlight"] ?? "ไม่มีข้อมูล",
+                                    warning: place["warning"] ?? "-",
+                                  );
+                                }).toList(),
+                              );
+                            },
+                          ),
+
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              GestureDetector(
+                                onTap: () {
+                                  renameController.text = tripName;
+                                  editTripName(documentId);
+                                },
+                                child:
+                                    Icon(Icons.edit, color: Colors.grey[700]),
+                              ),
+                              const SizedBox(width: 16),
+                              GestureDetector(
+                                onTap: () => deleteTrip(documentId, tripName),
+                                child:
+                                    const Icon(Icons.delete, color: Colors.red),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  // 🔹 Widget แสดงรายละเอียดสถานที่
+  Widget placeDetailCard({
+    required String name,
+    required String type,
+    required String highlight,
+    required String warning,
+  }) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.grey[50],
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(name,
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.category, size: 16, color: Colors.deepPurple),
+              const SizedBox(width: 6),
+              Text(type, style: const TextStyle(color: Colors.black87)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.star, size: 16, color: Colors.orange),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(highlight,
+                    style: const TextStyle(color: Colors.black87)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.warning, size: 16, color: Colors.red),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(warning,
+                    style: const TextStyle(color: Colors.black54)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------ สร้างทริป ------------------------
+  Future<void> createTrip() => showDialog(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setStateDialog) {
+            return AlertDialog(
+              title: const Text("สร้างทริปใหม่"),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: createController,
+                    decoration:
+                        const InputDecoration(labelText: "ชื่อทริป"),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () async {
+                            final newRange = await showDateRangePicker(
+                              context: context,
+                              initialDateRange: dateRange,
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime(2100),
+                            );
+                            if (newRange != null) {
+                              setState(() => dateRange = newRange);
+                              setStateDialog(() {});
+                            }
+                          },
+                          child: Text(
+                              "${dateRange.start.day}/${dateRange.start.month}/${dateRange.start.year}"),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () async {
+                            final newRange = await showDateRangePicker(
+                              context: context,
+                              initialDateRange: dateRange,
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime(2100),
+                            );
+                            if (newRange != null) {
+                              setState(() => dateRange = newRange);
+                              setStateDialog(() {});
+                            }
+                          },
+                          child: Text(
+                              "${dateRange.end.day}/${dateRange.end.month}/${dateRange.end.year}"),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    Map<String, dynamic> tripData = {
+                      "name": createController.text,
+                      "userId": userId,
+                      "start_date": dateRange.start,
+                      "end_date": dateRange.end,
+                      "createdAt": FieldValue.serverTimestamp(),
+                    };
+                    await DatabaseMethod().createNewTrip(tripData);
+                    Fluttertoast.showToast(
+                      msg: "สร้างทริปเรียบร้อย",
+                      backgroundColor: Colors.green,
+                      textColor: Colors.white,
+                    );
+                    Navigator.pop(context);
+                  },
+                  child: const Text("ตกลง"),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text("ยกเลิก"),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+  // ------------------------ แก้ไขชื่อทริป ------------------------
+  Future<void> editTripName(String docId) => showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text("แก้ไขชื่อทริป"),
+          content: TextField(
+            controller: renameController,
+            decoration: const InputDecoration(hintText: "ชื่อใหม่"),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await DatabaseMethod()
+                    .updateTripName({"name": renameController.text}, docId);
+                Fluttertoast.showToast(msg: "อัปเดตชื่อทริปแล้ว");
+                Navigator.pop(context);
+              },
+              child: const Text("ตกลง"),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("ยกเลิก"),
+            ),
+          ],
+        ),
+      );
+
+  // ------------------------ ลบทริป ------------------------
+  Future<void> deleteTrip(String docId, String tripName) => showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text("ลบทริป"),
+          content: Text("คุณต้องการลบทริป '$tripName' หรือไม่?"),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await DatabaseMethod().deleteTrip(docId);
+                Fluttertoast.showToast(msg: "ลบทริปเรียบร้อย");
+                Navigator.pop(context);
+              },
+              child: const Text("ใช่"),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("ไม่"),
+            ),
+          ],
+        ),
+      );
+}

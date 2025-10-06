@@ -1,0 +1,67 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:myapp/models/user_profile.dart';
+import 'package:flutter/foundation.dart';
+import 'dart:async';
+
+class UserProfileService {
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  // Stream ที่ส่ง UserProfile ออกมาเมื่อมีการเปลี่ยนแปลง
+  Stream<UserProfile?> streamUserProfile(String uid) {
+    final StreamController<UserProfile?> controller =
+        StreamController<UserProfile?>();
+
+    if (uid == null) {
+      return Stream.value(null); // ถ้าไม่มี uid ก็ส่ง null ออกไป
+    }
+    // Subscribe ไปยัง Firestore snapshot stream
+    final StreamSubscription<DocumentSnapshot> subscription = _firestore
+        .collection('users')
+        .doc(uid)
+        .snapshots()
+        .distinct() // <--- เพิ่ม .distinct() เพื่อให้แน่ใจว่าค่าจะถูกส่งเฉพาะเมื่อมีการเปลี่ยนแปลง
+        .listen(
+          (snapshot) {
+            // debugPrint(
+            //   'UserProfileService: Snapshot received for UID: $uid. Exists: ${snapshot.exists}, Has data: ${snapshot.data() != null}',
+            // );
+            if (snapshot.exists && snapshot.data() != null) {
+              final userProfile = UserProfile.fromFirestore(snapshot);
+              // debugPrint(
+              //   'UserProfileService: Successfully mapped UserProfile for UID: $uid. Username: ${userProfile.username}',
+              // );
+              controller.add(
+                userProfile,
+              ); // ส่งข้อมูล UserProfile ไปยัง Stream ของเรา
+            } else {
+              // debugPrint(
+              //   'UserProfileService: No UserProfile data found for UID: $uid or data is null.',
+              // );
+              controller.add(null); // ส่ง null ไปยัง Stream ของเรา
+            }
+          },
+          onError: (error) {
+            // debugPrint(
+            //   'UserProfileService: Error in streamUserProfile for UID $uid: $error',
+            // );
+            controller.addError(error); // ส่ง error ไปยัง Stream ของเรา
+          },
+          onDone: () {
+            // debugPrint('UserProfileService: Stream for UID $uid is done.');
+            controller
+                .close(); // ปิด Stream ของเราเมื่อ Firestore Stream สิ้นสุด
+          },
+        );
+
+    // เมื่อ Stream ของเราถูกยกเลิก ให้ยกเลิก Firestore Stream ด้วย
+    controller.onCancel = () {
+      subscription.cancel();
+      // debugPrint(
+      //   'UserProfileService: Stream for UID $uid cancelled Firestore subscription.',
+      // );
+    };
+
+    return controller.stream; // คืน Stream ที่เราควบคุมเอง
+  }
+}

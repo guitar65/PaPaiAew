@@ -1,0 +1,324 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'detail_screen.dart';
+import 'filter_screen.dart';
+
+class SearchPage extends StatefulWidget {
+  const SearchPage({super.key});
+  @override
+  State<SearchPage> createState() => SearchPageState();
+}
+
+class SearchPageState extends State<SearchPage> {
+  // * querry ปกติและจากการ search
+  List<DocumentSnapshot> _allResults =
+      []; //*เก็บทุกค่าที่สามารถดึงมาได้จาก firebase
+  List _resultList = []; //*เก็บค่าที่ได้จากการค้นหาด้วยชื่อ
+
+  final TextEditingController _searchController = TextEditingController();
+
+  //* เก็บผลลัพธ์จาก filter
+  List<String> _currentSelectedProvinces = [];
+  List<String> _currentlyTypeSelected = [];
+
+  @override
+  void initState() {
+    _searchController.addListener(_onSearchChanged);
+    super.initState();
+
+    _fetchPlaces(
+      provinces: _currentSelectedProvinces,
+      types: _currentlyTypeSelected,
+    );
+  }
+
+  // ? ค้นหาด้วย search
+  _onSearchChanged() {
+    print(_searchController.text);
+    searchResultList();
+  }
+
+  // ? เปิดหน้า filter_screen.dart
+  void _openFilterPage() async {
+    final Map<String, List<String>>? filterResults =
+        await Navigator.push<Map<String, List<String>>>(
+          context,
+          MaterialPageRoute(builder: (context) => FilterPage()),
+        );
+
+    if (filterResults != null) {
+      setState(() {
+        _currentSelectedProvinces = filterResults['provinces'] ?? [];
+        _currentlyTypeSelected = filterResults['types'] ?? [];
+        searchResultList();
+      });
+    }
+  }
+
+  void _resetFiltersAndSearch() {
+    setState(() {
+      _searchController.clear(); // ล้างข้อความในช่องค้นหา
+      _currentSelectedProvinces = []; // ล้างการเลือกจังหวัด
+      _currentlyTypeSelected = []; // ล้างการเลือกประเภท
+      searchResultList(); // อัปเดตผลลัพธ์
+    });
+  }
+
+  searchResultList() {
+    final searchWord = _searchController.text.toLowerCase();
+
+    List<DocumentSnapshot> filteredList = [];
+
+    print('Total items in _allResults: ${_allResults.length}');
+
+    print("------------------");
+
+    if (searchWord.isNotEmpty ||
+        _currentSelectedProvinces.isNotEmpty ||
+        _currentlyTypeSelected.isNotEmpty) {
+      filteredList =
+          _allResults.where((clientSnapshot) {
+            // เก็บข้อมูลจาก clientSnapshot ในตัวแปรชื่อ data
+            final data = clientSnapshot.data() as Map<String, dynamic>?;
+
+            if (data == null) return false;
+
+            // เก็บตัวแปร type
+            final dynamic rawTypeValue = data['type'];
+            List<String> itemTypes = [];
+
+            if (itemTypes == null) {
+              //do nothing
+            } else if (rawTypeValue is String) {
+              itemTypes = [rawTypeValue.toLowerCase()];
+            } else if (rawTypeValue is List) {
+              itemTypes =
+                  rawTypeValue
+                      .whereType<String>()
+                      .map((e) => e.toLowerCase())
+                      .toList();
+            }
+
+            //เก็บตัวแปร provine
+            final dynamic rawProvinceValue = data['province'];
+            final itemProvince = rawProvinceValue?.toString() ?? '';
+
+            bool matchesSearch = true;
+            if (searchWord.isNotEmpty) {
+              print('this is Search Word: $searchWord');
+              final name = (data['name']?.toString() ?? '').toLowerCase();
+              matchesSearch = name.contains(searchWord.toLowerCase());
+            }
+
+            bool matchesProvince = true;
+            if (_currentSelectedProvinces.isNotEmpty) {
+              print('this is itemProvince : $itemProvince');
+              print(
+                'this is _currentSelectedProvinces : $_currentSelectedProvinces',
+              );
+              matchesProvince = _currentSelectedProvinces.contains(
+                itemProvince,
+              );
+              print("matchesProvince: $matchesProvince");
+            }
+
+            bool matchesType = true;
+            if (_currentlyTypeSelected.isNotEmpty) {
+              print('this is itemType : $itemTypes');
+              print('this is _currentlyTypeSelected : $_currentlyTypeSelected');
+              matchesType = itemTypes.any(
+                (type) => _currentlyTypeSelected.contains(type),
+              );
+
+              print("matchesType: $matchesType");
+            }
+            return matchesSearch && matchesProvince && matchesType;
+          }).toList();
+    } else {
+      filteredList = List.from(_allResults);
+    }
+
+    print('Filtered items count: ${filteredList.length}');
+
+    setState(() {
+      _resultList = filteredList;
+    });
+
+    print('_resultList updated with ${_resultList.length} items.');
+    print("------------------------");
+  }
+
+  // ? ข้อมูลที่ผ่านการกรองจาก filter
+  void _fetchPlaces({
+    required List<String> provinces,
+    required List<String> types,
+  }) {}
+
+  getClientStream() async {
+    try {
+      var data =
+          await FirebaseFirestore.instance
+              .collection('tourist_attractions')
+              .orderBy('name')
+              .get();
+      print('Fetched data: ${data.docs.length} documents');
+
+      if (data.docs.isNotEmpty) {
+        // print(
+        //   'First document name: ${data.docs[0]['name']}',
+        // ); // ลอง print field name ของเอกสารแรก
+        // print(
+        //   'First document province: ${data.docs[0]['province']}',
+        // ); // ลอง print province
+        // print(
+        //   'First document type: ${data.docs[0]['type']}',
+        // );
+
+        // print(
+        //   'Second document name: ${data.docs[1]['name']}',
+        // ); // ลอง print field name ของเอกสารแรก
+        // print(
+        //   'Second document province: ${data.docs[1]['province']}',
+        // ); // ลอง print province
+        // print(
+        //   'Second document type: ${data.docs[1]['type']}',
+        // );
+
+        // print(
+        //   'Third document name: ${data.docs[2]['name']}',
+        // ); // ลอง print field name ของเอกสารแรก
+        // print(
+        //   'Third document province: ${data.docs[2]['province']}',
+        // ); // ลอง print province
+        // print(
+        //   'Third document type: ${data.docs[2]['type']}',
+        // );
+      }
+
+      setState(() {
+        //* ใส่ค่าทั้งหมดที่ดึงมาได้ลงใน _allResults
+        _allResults = data.docs;
+      });
+
+      searchResultList();
+    } catch (e) {
+      print('Error fetching data: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchController.removeListener(_onSearchChanged);
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    getClientStream();
+    super.didChangeDependencies();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: CupertinoSearchTextField(controller: _searchController),
+        automaticallyImplyLeading: false,
+      ),
+
+      //* เริ่มต้นมา ตรวจสอบก่อนว่า _resultList ที่ user ค้นหามีผลลัพธ์หรือไม่
+      //* ถ้าไม่มีให้แสดงว่า 'no resutls found'
+      body: Column(
+        children: [
+          Row(
+            children: [
+              SizedBox(width: 15),
+
+              // * ปุ่ม filter
+              ElevatedButton(
+                onPressed: () {
+                  _openFilterPage();
+                },
+                child: Row(
+                  children: [
+                    Icon(Icons.filter_list_alt),
+                    SizedBox(width: 10),
+                    Text('Filter'),
+                  ],
+                ),
+              ),
+
+              SizedBox(width: 15),
+
+              // * ปุ่ม sort
+              ElevatedButton(
+                onPressed: () {
+                  // Scaffold.of(context).openDrawer();
+                },
+                child: Row(
+                  children: [
+                    Icon(Icons.sort),
+                    SizedBox(width: 10),
+                    Text('Sort'),
+                  ],
+                ),
+              ),
+
+              SizedBox(width: 15),
+              // * ปุ่ม Reset
+              ElevatedButton(
+                onPressed: () {
+                  _resetFiltersAndSearch();
+                },
+                child: Row(
+                  children: [
+                    Icon(Icons.refresh), // ไอคอนรีเฟรช
+                    SizedBox(width: 10),
+                    Text('Reset'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          _resultList.isEmpty
+              ? Center(child: Text('no results found'))
+              //* ถ้า _resultList มีผลลัพธ์ ให้สร้าง ListView เพื่อใช้แสดงผล
+              : Expanded(
+                child: SizedBox(
+                  height: 200.0,
+                  child: ListView.builder(
+                    itemCount: _resultList.length,
+                    itemBuilder: (context, index) {
+                      return ListTile(
+                        leading: Image.network(
+                          //'https://picsum.photos/200/300',
+                          _resultList[index]['images'][0],
+                          width: 48, 
+                          height: 48,
+                          fit: BoxFit.cover,
+                        ),
+                        title: Text(_resultList[index]['name']),
+                        subtitle: Text(_resultList[index]['province']),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder:
+                                  (context) => DetailPage(
+                                    selectedItem: _resultList[index],
+                                  ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}

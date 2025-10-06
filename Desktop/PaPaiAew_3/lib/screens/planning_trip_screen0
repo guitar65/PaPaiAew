@@ -1,0 +1,574 @@
+// ignore_for_file: non_constant_identifier_names
+
+import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:fluttertoast/fluttertoast.dart';
+import 'package:myapp/screens/detail_screen.dart';
+import 'package:myapp/service/database.dart';
+import 'search_screen(old).dart';
+import 'package:intl/intl.dart';
+
+class PlanningTripScreen extends StatefulWidget {
+  final String? trip_id;
+
+  const PlanningTripScreen({super.key, required this.trip_id});
+
+  @override
+  State<PlanningTripScreen> createState() => _PlanningTripScreenState();
+}
+
+class _PlanningTripScreenState extends State<PlanningTripScreen> {
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  TimeOfDay selectedTime = TimeOfDay.now();
+
+  String? trip_id;
+  Map<String, List<String>> selectedProvinces = {};
+  final List<String> allProvinces = [
+    'เชียงใหม่',
+    'เชียงราย',
+    'ลำพูน',
+    'ลำปาง',
+    'แม่ฮ่องสอน',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    trip_id = widget.trip_id;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text("Trip" ?? '')),
+      body: StreamBuilder<DocumentSnapshot>(
+        stream: DatabaseMethod().getTripDetails(trip_id),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return Center(child: CircularProgressIndicator());
+          }
+
+          if (!snapshot.hasData || !snapshot.data!.exists) {
+            return Center(child: Text("ไม่พบข้อมูลทริป"));
+          }
+
+          // ดึงข้อมูลจาก snapshot
+          var tripData = snapshot.data!.data() as Map<String, dynamic>;
+
+          int daysCount = tripData["daysCount"] as int;
+
+          DateTime startDate = tripData['start_date']?.toDate();
+          DateTime endDate = tripData['end_date']?.toDate();
+          String startDateStr = DateFormat('dd/MM/yyyy').format(startDate);
+          String endDateStr = DateFormat('dd/MM/yyyy').format(endDate);
+
+          return SingleChildScrollView(
+            padding: EdgeInsets.all(10.0),
+            child: Column(
+              children: [
+                ElevatedButton(
+                  onPressed: () {
+                    Navigator.pop(context, 1);
+                  },
+                  child: Text("ค้นหาสถานที่"),
+                ),
+                SizedBox(height: 20),
+                Row(
+                  children: [
+                    Text(
+                      "ชื่อทริป: ",
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text("${tripData['name'] ?? 'ไม่มีชื่อ'}"),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Text(
+                      "วันเริ่มต้น: ",
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(startDateStr),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Text(
+                      "วันสิ้นสุด: ",
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(endDateStr),
+                  ],
+                ),
+                ...List.generate(daysCount, (index) {
+                  DateTime dayDate = startDate.add(Duration(days: index));
+                  String day_id = DateFormat('dd-MM-yyyy').format(dayDate);
+
+                  return Card(
+                    margin: EdgeInsets.all(8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: StreamBuilder<List<String>>(
+                        stream: DatabaseMethod().hasProvince(trip_id, day_id),
+                        builder: (context, snapshot) {
+                          if (!snapshot.hasData) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+                          final province_chosen = snapshot.data!;
+                          final remaining =
+                              allProvinces
+                                  .where((p) => !province_chosen.contains(p))
+                                  .toList();
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "วันที่ ${index + 1} (${DateFormat('dd MMM yyyy').format(dayDate)})",
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                              SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Text(
+                                    "จังหวัด : ",
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  Wrap(
+                                    spacing: 8,
+                                    children:
+                                        province_chosen.map((province) {
+                                          return Chip(
+                                            label: Text(province),
+                                            onDeleted: () async {
+                                              final updated = [
+                                                ...province_chosen,
+                                              ]..remove(province);
+                                              await DatabaseMethod()
+                                                  .updateProvinceInDay(
+                                                    trip_id,
+                                                    day_id,
+                                                    updated,
+                                                  );
+                                            },
+                                          );
+                                        }).toList(),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  DropdownButton<String>(
+                                    value: null,
+                                    hint: Text('เลือกจังหวัด'),
+                                    items:
+                                        remaining.map((value) {
+                                          return DropdownMenuItem<String>(
+                                            value: value,
+                                            child: Text(value),
+                                          );
+                                        }).toList(),
+                                    onChanged: (value) async {
+                                      if (value == null) return;
+                                      final updated = [
+                                        ...province_chosen,
+                                        value,
+                                      ];
+                                      await DatabaseMethod()
+                                          .updateProvinceInDay(
+                                            trip_id,
+                                            day_id,
+                                            updated,
+                                          );
+                                    },
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Text(
+                                    "ที่พักของคุณ : ",
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: 15),
+
+                              StreamBuilder<QuerySnapshot>(
+                                stream: DatabaseMethod().getPlacesinDay(
+                                  trip_id,
+                                  day_id,
+                                ),
+                                builder: (context, snapshot) {
+                                  if (!snapshot.hasData) {
+                                    return Center(
+                                      child: CircularProgressIndicator(),
+                                    );
+                                  }
+
+                                  var places = snapshot.data!.docs;
+
+                                  if (places.isEmpty) {
+                                    return Text("ยังไม่มีกิจกรรม");
+                                  }
+
+                                  return Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children:
+                                        places.map((doc) {
+                                          var place =
+                                              doc.data()
+                                                  as Map<String, dynamic>;
+
+                                          String timeText = "ยังไม่ระบุเวลา";
+                                          if (place['time'] != null) {
+                                            final DateTime dt =
+                                                (place['time'] as Timestamp)
+                                                    .toDate();
+                                            timeText = DateFormat(
+                                              'HH:mm',
+                                            ).format(dt);
+                                          }
+
+                                          return ListTile(
+                                            leading: Image.network(
+                                              'https://picsum.photos/200/300',
+                                              width: 48,
+                                              height: 48,
+                                              fit: BoxFit.cover,
+                                            ),
+                                            title: Text(
+                                              place['name'] ?? "ไม่มีชื่อ",
+                                            ),
+                                            subtitle: Text("เวลา: $timeText"),
+                                            trailing: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                IconButton(
+                                                  icon: Icon(Icons.access_time),
+                                                  onPressed: () async {
+                                                    final TimeOfDay?
+                                                    timeOfDay = await showTimePicker(
+                                                      context: context,
+                                                      initialTime: selectedTime,
+                                                      initialEntryMode:
+                                                          TimePickerEntryMode
+                                                              .dial,
+                                                      builder: (
+                                                        BuildContext context,
+                                                        Widget? child,
+                                                      ) {
+                                                        return MediaQuery(
+                                                          data: MediaQuery.of(
+                                                            context,
+                                                          ).copyWith(
+                                                            alwaysUse24HourFormat:
+                                                                true,
+                                                          ),
+                                                          child:
+                                                              child ??
+                                                              Container(),
+                                                        );
+                                                      },
+                                                    );
+                                                    if (timeOfDay != null) {
+                                                      setState(() {
+                                                        selectedTime =
+                                                            timeOfDay;
+                                                      });
+                                                    }
+                                                    print(timeOfDay);
+                                                    DatabaseMethod()
+                                                        .updateTimeActivities(
+                                                          trip_id,
+                                                          day_id,
+                                                          doc.id,
+                                                          timeOfDay,
+                                                        );
+                                                  },
+                                                ),
+                                                IconButton(
+                                                  icon: Icon(
+                                                    Icons.delete,
+                                                    color: Colors.red,
+                                                  ),
+                                                  onPressed: () {
+                                                    doc.reference.delete();
+                                                  },
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        }).toList(),
+                                  );
+                                },
+                              ),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton.icon(
+                                  onPressed: () {
+                                    _addPlaceDialog(context, trip_id, day_id);
+                                  },
+                                  icon: Icon(Icons.add),
+                                  label: Text("เพิ่มสถานที่"),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _addPlaceDialog(
+    BuildContext context,
+    String? trip_id,
+    String day_id,
+  ) async {
+    await showDialog(
+      context: context,
+      builder:
+          (context) => Dialog(
+            child: DefaultTabController(
+              length: 2,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  TabBar(
+                    tabs: <Widget>[
+                      Tab(text: "สถานที่ทั้งหมด"),
+                      Tab(text: "รายการโปรด"),
+                      Tab(text: "คุณอาจสนใจ"),
+                    ],
+                  ),
+                  SizedBox(
+                    height: 300, // Adjust height as needed
+                    child: TabBarView(
+                      children: <Widget>[
+                        Center(
+                          child: StreamBuilder(
+                            stream: DatabaseMethod().getAllTouristAttraction(),
+                            builder: (context, snapshot) {
+                              if (snapshot.connectionState ==
+                                  ConnectionState.waiting) {
+                                return Center(
+                                  child: CircularProgressIndicator(),
+                                );
+                              }
+
+                              if (!snapshot.hasData ||
+                                  snapshot.data!.docs.isEmpty) {
+                                return Center(child: Text("ไม่มีข้อมูล"));
+                              }
+
+                              final data = snapshot.data!.docs;
+
+                              return ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: data.length,
+                                itemBuilder: (context, index) {
+                                  final doc = data[index];
+                                  final place_id = doc.id;
+                                  final place_data =
+                                      doc.data() as Map<String, dynamic>;
+                                  return InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder:
+                                              (context) => DetailPage(
+                                                selectedItem: data[index],
+                                              ),
+                                        ),
+                                      );
+                                    },
+                                    child: ListTile(
+                                      leading: Image.network(
+                                        'https://picsum.photos/200/300',
+                                        width: 48,
+                                        height: 48,
+                                        fit: BoxFit.cover,
+                                      ),
+                                      title: Text(place_data['name'] ?? ''),
+                                      subtitle: Text(
+                                        place_data['province'] ?? '',
+                                      ),
+                                      trailing: IconButton(
+                                        onPressed: () {
+                                          DatabaseMethod()
+                                              .addPlace(
+                                                trip_id,
+                                                day_id,
+                                                place_id,
+                                                place_data["name"],
+                                                place_data["location"]
+                                              )
+                                              .then((value) {
+                                                Fluttertoast.showToast(
+                                                  msg: "เพิ่มสำเร็จ",
+                                                  toastLength:
+                                                      Toast.LENGTH_SHORT,
+                                                  gravity: ToastGravity.CENTER,
+                                                  timeInSecForIosWeb: 1,
+                                                  backgroundColor:
+                                                      const Color.fromARGB(
+                                                        255,
+                                                        38,
+                                                        148,
+                                                        42,
+                                                      ),
+                                                  textColor: Colors.white,
+                                                  fontSize: 16.0,
+                                                );
+                                              });
+                                        },
+                                        icon: Icon(Icons.add),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                        Center(
+                          child: StreamBuilder(
+                            stream: DatabaseMethod().getFavorite(),
+                            builder: (context, snapshot) {
+                              if (snapshot.connectionState ==
+                                  ConnectionState.waiting) {
+                                return Center(
+                                  child: CircularProgressIndicator(),
+                                );
+                              }
+
+                              if (!snapshot.hasData ||
+                                  snapshot.data!.docs.isEmpty) {
+                                return Center(child: Text("ไม่มีข้อมูล"));
+                              }
+
+                              final data = snapshot.data!.docs;
+
+                              return ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: data.length,
+                                itemBuilder: (context, index) {
+                                  final doc = data[index];
+                                  final place_id = doc.id;
+                                  final place_data =
+                                      doc.data() as Map<String, dynamic>;
+                                  return StreamBuilder<QuerySnapshot>(
+                                    stream:
+                                        FirebaseFirestore.instance
+                                            .collection('tourist_attractions')
+                                            .where(
+                                              FieldPath.documentId,
+                                              isEqualTo: place_id,
+                                            )
+                                            .snapshots(),
+
+                                    builder: (context, snapshot) {
+                                      if (!snapshot.hasData ||
+                                          snapshot.data!.docs.isEmpty) {
+                                        return Center(
+                                          child: CircularProgressIndicator(),
+                                        );
+                                      }
+
+                                      final placeDoc =
+                                          snapshot
+                                              .data!
+                                              .docs
+                                              .first; // QueryDocumentSnapshot// คืนค่า QuerySnapshot
+
+                                      return InkWell(
+                                        onTap: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder:
+                                                  (context) => DetailPage(
+                                                    selectedItem: placeDoc,
+                                                  ),
+                                            ),
+                                          );
+                                        },
+                                        child: ListTile(
+                                          leading: Image.network(
+                                            'https://picsum.photos/200/300',
+                                            width: 48,
+                                            height: 48,
+                                            fit: BoxFit.cover,
+                                          ),
+                                          title: Text(place_data['name'] ?? ''),
+                                          subtitle: Text(
+                                            place_data['province'] ?? '',
+                                          ),
+                                          trailing: IconButton(
+                                            onPressed: () {
+                                              DatabaseMethod()
+                                                  .addPlace(
+                                                    trip_id,
+                                                    day_id,
+                                                    place_id,
+                                                    place_data["name"],
+                                                    place_data["location"]
+                                                  )
+                                                  .then((value) {
+                                                    Fluttertoast.showToast(
+                                                      msg: "เพิ่มสำเร็จ",
+                                                      toastLength:
+                                                          Toast.LENGTH_SHORT,
+                                                      gravity:
+                                                          ToastGravity.CENTER,
+                                                      timeInSecForIosWeb: 1,
+                                                      backgroundColor:
+                                                          const Color.fromARGB(
+                                                            255,
+                                                            38,
+                                                            148,
+                                                            42,
+                                                          ),
+                                                      textColor: Colors.white,
+                                                      fontSize: 16.0,
+                                                    );
+                                                  });
+                                            },
+                                            icon: Icon(Icons.add),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+    );
+  }
+}

@@ -1,0 +1,378 @@
+import 'package:flutter/material.dart';
+import 'package:myapp/screens/category_search.dart';
+import 'package:myapp/screens/detail_screen.dart';
+import 'package:myapp/service/database.dart';
+
+const kHomeTopic = TextStyle(fontSize: 20, fontWeight: FontWeight.normal);
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+
+  @override
+  State<HomePage> createState() => HomePageState();
+}
+
+class HomePageState extends State<HomePage> {
+  List<String> listCategory = [
+    "ที่พัก",
+    "ร้านอาหาร",
+    "ร้านกาแฟ",
+    "ประวัติศาสตร์",
+    "ธรรมชาติ",
+    "แหล่งช้อปปิ้ง",
+  ];
+
+  List<IconData> listCatIcon = [
+    Icons.hotel,
+    Icons.fastfood_sharp,
+    Icons.coffee,
+    Icons.temple_buddhist,
+    Icons.nature,
+    Icons.shopping_bag,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Pa Pai Aew'),
+        leading: TextButton(
+          onPressed: () {},
+          child: Icon(Icons.home, color: Colors.deepPurple, size: 30),
+        ),
+      ),
+      body: SingleChildScrollView(
+        child: Center(
+          child: Column(
+            children: [
+              // Thumbnail
+              Container(
+                height: 200,
+                width: double.infinity,
+                alignment: Alignment.bottomCenter,
+                padding: const EdgeInsets.only(bottom: 20.0),
+                decoration: BoxDecoration(
+                  image: DecorationImage(
+                    image: NetworkImage("https://picsum.photos/400/200"),
+                    fit: BoxFit.cover,
+                  ),
+                ),
+
+                child: Text(
+                  'Where do you want to go?',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    shadows: [
+                      Shadow(
+                        blurRadius: 10.0,
+                        color: Colors.black,
+                        offset: Offset(5, 5),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Row of icons
+              SizedBox(
+                height: 130,
+                child: Padding(
+                  padding: EdgeInsets.all(8.0),
+                  child: ListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    shrinkWrap: true,
+                    itemCount: listCategory.length,
+                    itemBuilder: (context, index) {
+                      return Padding(
+                        padding: EdgeInsets.all(10.0),
+                        child: InkWell(
+                          child: Column(
+                            children: [
+                              CircleAvatar(
+                                radius: 30,
+                                backgroundColor: Color(0xff49326b),
+                                child: Icon(
+                                  listCatIcon[index],
+                                  color: Colors.white,
+                                ),
+                              ),
+                              SizedBox(height: 10),
+                              Text(listCategory[index]),
+                            ],
+                          ),
+                          onTap: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder:
+                                    (context) => CategorySearchPage(
+                                      selectedCategory: listCategory[index],
+                                    ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              Divider(),
+              Container(
+                width: double.infinity,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.all(10.0),
+                child: Column(
+                  children: [
+                    //* คะแนนรีวิวบน Google Maps */
+                    Text(
+                      "ได้รับคะแนนรีวิวสูงบน Google Maps",
+                      style: kHomeTopic,
+                    ),
+                    SizedBox(height: 20),
+                    SizedBox(
+                      height: 250,
+                      child: StreamBuilder(
+                        stream: DatabaseMethod().getMostPopular("rating"),
+                        builder: (context, snapshot) {
+                          if (!snapshot.hasData) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+                          final places = snapshot.data!.docs;
+
+                          return ListView.builder(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: places.length,
+                            itemBuilder: (context, index) {
+                              final place =
+                                  places[index].data() as Map<String, dynamic>;
+                              return InkWell(
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder:
+                                          (context) => DetailPage(
+                                            selectedItem: places[index],
+                                          ),
+                                    ),
+                                  );
+                                },
+
+                                child: Container(
+                                  width: 160,
+                                  margin: const EdgeInsets.only(right: 12),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(16),
+                                    color: Colors.white,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.1),
+                                        blurRadius: 6,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius:
+                                            const BorderRadius.vertical(
+                                              top: Radius.circular(16),
+                                            ),
+                                        child: Image.network(
+                                          place['images'][0],
+                                          height: 120,
+                                          width: double.infinity,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.all(8.0),
+                                        child: Text(
+                                          place['name'] ?? "",
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8.0,
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            Text(
+                                              "${place['province']}",
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8.0,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.star,
+                                              size: 16,
+                                              color: Colors.orange,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text("${place['rating']}"),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+
+                    // * ได้รับหัวใจบนแอปมากที่สุด *
+                    SizedBox(height: 20),
+
+                    Text("ถูกเพิ่มเป็นรายการโปรดมากที่สุด", style: kHomeTopic),
+                    SizedBox(height: 20),
+                    SizedBox(
+                      height: 250,
+                      child: StreamBuilder(
+                        stream: DatabaseMethod().getMostPopular("likes"),
+                        builder: (context, snapshot) {
+                          if (!snapshot.hasData) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+                          final places = snapshot.data!.docs;
+
+                          return ListView.builder(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: places.length,
+                            itemBuilder: (context, index) {
+                              final place =
+                                  places[index].data() as Map<String, dynamic>;
+                              return InkWell(
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder:
+                                          (context) => DetailPage(
+                                            selectedItem: places[index],
+                                          ),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  width: 160,
+                                  margin: const EdgeInsets.only(right: 12),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(16),
+                                    color: Colors.white,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withOpacity(0.1),
+                                        blurRadius: 6,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius:
+                                            const BorderRadius.vertical(
+                                              top: Radius.circular(16),
+                                            ),
+                                        child: Image.network(
+                                          place['images'][0],
+                                          height: 120,
+                                          width: double.infinity,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.all(8.0),
+                                        child: Text(
+                                          place['name'] ?? "",
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8.0,
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Text(
+                                                  "${place['province']}",
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8.0,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            const Icon(
+                                              Icons.favorite,
+                                              size: 16,
+                                              color: Colors.redAccent,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text("${place['likes']}"),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
